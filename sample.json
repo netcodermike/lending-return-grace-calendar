@@ -1,0 +1,31 @@
+{
+  "closedWeekdays": [
+    "Saturday",
+    "Sunday"
+  ],
+  "closedDates": [
+    "2026-12-07",
+    "2026-12-15",
+    "2026-12-25"
+  ],
+  "checkouts": [
+    {
+      "id": "Trestle kit",
+      "checkout": "2026-12-04",
+      "loanOpenDays": 2,
+      "graceOpenDays": 2
+    },
+    {
+      "id": "Measuring wheel",
+      "checkout": "2026-12-10",
+      "loanOpenDays": 2,
+      "graceOpenDays": 1
+    },
+    {
+      "id": "Hand drill",
+      "checkout": "2026-12-24",
+      "loanOpenDays": 1,
+      "graceOpenDays": 0
+    }
+  ]
+}
