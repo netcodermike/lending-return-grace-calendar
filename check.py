@@ -49,4 +49,29 @@ assert "Unknown" in variant({**sample, "closedWeekdays": ["1"]}, 2)
 assert "At least one" in variant({**sample, "closedWeekdays": [
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
 ]}, 2)
+assert report["asOf"] == "2026-12-10"
+assert [row["status"] for row in rows] == ["in-grace", "on-loan", "upcoming"]
+assert "Status as of 2026-12-10" in summary
+without_as_of = variant({key: value for key, value in sample.items() if key != "asOf"})
+assert "asOf" not in without_as_of and all("status" not in row for row in without_as_of["deadlines"])
+boundary = {
+    "closedWeekdays": [], "closedDates": [],
+    "checkouts": [{"id": "Last day", "checkout": "9999-12-30", "loanOpenDays": 1, "graceOpenDays": 0}],
+}
+assert variant(boundary)["deadlines"][0]["graceEnds"] == "9999-12-31"
+assert "Last day has a deadline beyond 9999-12-31" in variant({
+    **boundary, "checkouts": [{**boundary["checkouts"][0], "graceOpenDays": 1}],
+}, 2)
+dated = variant({
+    "asOf": "2026-12-10", "closedWeekdays": [], "closedDates": [],
+    "checkouts": [
+        {"id": str(day), "checkout": f"2026-12-{day:02d}", "loanOpenDays": 1, "graceOpenDays": grace}
+        for day, grace in [(11, 0), (10, 0), (9, 0), (8, 1), (7, 1)]
+    ],
+})
+assert dated["asOf"] == "2026-12-10"
+assert [row["status"] for row in dated["deadlines"]] == [
+    "upcoming", "on-loan", "due-today", "in-grace", "past-grace",
+]
+assert "YYYY-MM-DD" in variant({**sample, "asOf": "December 10"}, 2)
 print("Sample, edge case and invalid input checks passed.")

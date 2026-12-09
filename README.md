@@ -21,6 +21,8 @@ List regular `closedWeekdays` by their full English names and one-off `closedDat
 
 The first loan day is the first open date after checkout. The grace period starts on the first open date after the return deadline. Zero grace days make the grace deadline equal to the return deadline. A date that is closed both weekly and explicitly counts as one closure. The report includes both deadlines and the number of closures skipped in each calculation.
 
+Set an optional top-level `asOf` date to see which checkouts are upcoming, on loan, due today, in grace, or past grace on that date. The due date takes precedence when no grace period is configured. A checkout is in grace through the grace deadline, including intervening days when the library is closed. Leave out `asOf` to get the deadline report alone.
+
 The example uses invented checkouts and a synthetic closure calendar.
 
 

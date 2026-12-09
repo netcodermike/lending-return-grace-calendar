@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 try
 {
@@ -23,7 +24,7 @@ try
 }
 catch (Exception error) when (error is IOException or JsonException or FormatException
                                or ArgumentException or InvalidOperationException
-                               or KeyNotFoundException or ArithmeticException)
+                               or KeyNotFoundException or ArithmeticException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(error.Message);
     return 2;
@@ -39,6 +40,8 @@ static string RequiredText(JsonElement item, string property)
 
 static object Analyze(JsonElement input)
 {
+    DateOnly? asOf = input.TryGetProperty("asOf", out JsonElement reference)
+        ? ParseDate(reference.GetString()) : null;
     var closedWeekdays = new HashSet<DayOfWeek>();
     foreach (JsonElement entry in input.GetProperty("closedWeekdays").EnumerateArray())
     {
@@ -55,7 +58,7 @@ static object Analyze(JsonElement input)
     bool IsClosed(DateOnly date) => closedWeekdays.Contains(date.DayOfWeek) || closedDates.Contains(date);
 
     var ids = new HashSet<string>(StringComparer.Ordinal);
-    var deadlines = new List<object>();
+    var deadlines = new List<Deadline>();
     foreach (JsonElement row in input.GetProperty("checkouts").EnumerateArray())
     {
         string id = RequiredText(row, "id");
@@ -68,13 +71,13 @@ static object Analyze(JsonElement input)
             throw new ArgumentException("Loan days must be 1–3650 and grace days must be 0–3650.");
         if (IsClosed(checkout))
             throw new ArgumentException($"Checkout {id} falls on a closed day.");
-        var (due, closedDuringLoan) = AddOpenDays(checkout, loanDays, IsClosed);
-        var (graceEnds, closedDuringGrace) = AddOpenDays(due, graceDays, IsClosed);
-        deadlines.Add(new { Id = id, Checkout = checkout, Due = due, GraceEnds = graceEnds,
-            LoanOpenDays = loanDays, GraceOpenDays = graceDays, ClosedDuringLoan = closedDuringLoan,
-            ClosedDuringGrace = closedDuringGrace });
+        var (due, closedDuringLoan) = AddOpenDays(checkout, loanDays, IsClosed, id);
+        var (graceEnds, closedDuringGrace) = AddOpenDays(due, graceDays, IsClosed, id);
+        string? status = asOf is DateOnly date ? StatusOn(date, checkout, due, graceEnds) : null;
+        deadlines.Add(new Deadline(id, checkout, due, graceEnds, loanDays, graceDays,
+            closedDuringLoan, closedDuringGrace, status));
     }
-    return new { Deadlines = deadlines };
+    return asOf is null ? new { Deadlines = deadlines } : new { AsOf = asOf, Deadlines = deadlines };
 }
 
 static DateOnly ParseDate(string? value)
@@ -84,12 +87,25 @@ static DateOnly ParseDate(string? value)
     throw new ArgumentException($"Invalid date: {value}. Use YYYY-MM-DD.");
 }
 
-static (DateOnly Date, int ClosureCount) AddOpenDays(DateOnly start, int days, Func<DateOnly, bool> closed)
+static string StatusOn(DateOnly date, DateOnly checkout, DateOnly due, DateOnly graceEnds)
+{
+    if (date < checkout)
+        return "upcoming";
+    if (date < due)
+        return "on-loan";
+    if (date == due)
+        return "due-today";
+    return date <= graceEnds ? "in-grace" : "past-grace";
+}
+
+static (DateOnly Date, int ClosureCount) AddOpenDays(DateOnly start, int days, Func<DateOnly, bool> closed, string id)
 {
     DateOnly date = start;
     int skipped = 0;
     while (days > 0)
     {
+        if (date == DateOnly.MaxValue)
+            throw new ArgumentException($"Checkout {id} has a deadline beyond 9999-12-31.");
         date = date.AddDays(1);
         if (closed(date))
             skipped++;
@@ -103,10 +119,17 @@ static IEnumerable<string> Summary(JsonElement report)
 {
     JsonElement rows = report.GetProperty("deadlines");
     yield return $"{rows.GetArrayLength()} checkouts | deadlines counted in library open days";
+    if (report.TryGetProperty("asOf", out JsonElement asOf))
+        yield return $"Status as of {asOf}";
     foreach (JsonElement row in rows.EnumerateArray())
     {
-        yield return $"{row.GetProperty("id")} | checked out {row.GetProperty("checkout")}";
+        string status = row.TryGetProperty("status", out JsonElement state) ? $" | {state}" : "";
+        yield return $"{row.GetProperty("id")} | checkout {row.GetProperty("checkout")}{status}";
         yield return $"  Return by {row.GetProperty("due")} | grace ends {row.GetProperty("graceEnds")}";
         yield return $"  Closed dates skipped: {row.GetProperty("closedDuringLoan")} during loan, {row.GetProperty("closedDuringGrace")} during grace";
     }
 }
+
+record Deadline(string Id, DateOnly Checkout, DateOnly Due, DateOnly GraceEnds,
+    int LoanOpenDays, int GraceOpenDays, int ClosedDuringLoan, int ClosedDuringGrace,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status);
